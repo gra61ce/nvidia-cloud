@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NVIDIA AI 帝國核心技術 - 高密度3D動態文字雲</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #0b0f19;
+            color: #ffffff;
+            font-family: 'PingFang TC', 'Microsoft JhengHei', sans-serif;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+        }
+        #title-container {
+            position: absolute;
+            top: 5%;
+            text-align: center;
+            z-index: 10;
+            pointer-events: none;
+        }
+        h1 {
+            margin: 0;
+            font-size: 2rem;
+            letter-spacing: 2px;
+            background: linear-gradient(45deg, #76b900, #ffffff);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            text-shadow: 0 0 20px rgba(118, 185, 0, 0.3);
+        }
+        p {
+            margin: 5px 0 0 0;
+            color: #8fa0a6;
+            font-size: 0.9rem;
+        }
+        #canvas-container {
+            width: 100%;
+            height: 100%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+        canvas {
+            cursor: grab;
+        }
+        canvas:active {
+            cursor: grabbing;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="title-container">
+        <h1>NVIDIA AI ECOSYSTEM</h1>
+        <p>滑鼠拖曳可旋轉視角 ｜ 滾輪可放大縮小</p>
+    </div>
+
+    <div id="canvas-container">
+        <canvas id="wordCloudCanvas"></canvas>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('wordCloudCanvas');
+        const ctx = canvas.getContext('2d');
+
+        // 核心數據
+        const wordsData = [
+            { text: "CUDA", weight: 65, color: "#76b900" },
+            { text: "GB200", weight: 60, color: "#76b900" },
+            { text: "Rubin Ultra", weight: 58, color: "#34d399" },
+            { text: "Vera Rubin", weight: 55, color: "#34d399" },
+            { text: "Feynman", weight: 52, color: "#60a5fa" },
+            { text: "GB300", weight: 48, color: "#a7f3d0" },
+            { text: "GH200", weight: 45, color: "#10b981" },
+            { text: "H100", weight: 42, color: "#93c5fd" },
+            { text: "H200", weight: 42, color: "#60a5fa" },
+            { text: "B200", weight: 45, color: "#34d399" },
+            { text: "A100", weight: 35, color: "#94a3b8" },
+            { text: "V100", weight: 30, color: "#64748b" },
+            { text: "NVLINK", weight: 50, color: "#fbbf24" },
+            { text: "NVSwitch", weight: 45, color: "#f59e0b" },
+            { text: "InfiniBand", weight: 45, color: "#f43f5e" },
+            { text: "Ethernet", weight: 40, color: "#ec4899" },
+            { text: "Quantum", weight: 42, color: "#fb7185" },
+            { text: "Spectrum", weight: 42, color: "#f472b6" },
+            { text: "MGX", weight: 45, color: "#c084fc" },
+            { text: "HGX", weight: 45, color: "#a855f7" },
+            { text: "DGX", weight: 40, color: "#e879f9" },
+            { text: "BlueField-3", weight: 38, color: "#22d3ee" },
+            { text: "ConnectX-8", weight: 35, color: "#38bdf8" },
+            { text: "Superchip", weight: 38, color: "#fbbf24" },
+            { text: "NVL72", weight: 40, color: "#f59e0b" },
+            { text: "Scale Up", weight: 35, color: "#fb923c" },
+            { text: "Scale Out", weight: 35, color: "#f97316" }
+        ];
+
+        let words = [];
+        let radius = 180; // 降低初始基礎半徑，讓字體聚集更密集
+        let dtr = Math.PI / 180;
+        let zoom = 1.1; // 稍微拉近初始視角，加強粗體文字的視覺張力
+
+        let angleX = 0.003;
+        let angleY = 0.003;
+
+        let mouseX = 0, mouseY = 0;
+        let lastMouseX = 0, lastMouseY = 0;
+        let isMouseDown = false;
+
+        class Word3D {
+            constructor(text, weight, color, x, y, z) {
+                this.text = text;
+                this.weight = weight;
+                this.color = color;
+                this.x = x;
+                this.y = y;
+                this.z = z;
+                this.fontSize = weight * 0.65; // 略微放大字體基礎尺寸
+            }
+        }
+
+        function init() {
+            resizeCanvas();
+            window.addEventListener('resize', resizeCanvas);
+
+            // 斐波那契球體算法分配位置
+            const numWords = wordsData.length;
+            for (let i = 0; i < numWords; i++) {
+                const phi = Math.acos(-1 + (2 * i) / numWords);
+                const theta = Math.sqrt(numWords * Math.PI) * phi;
+
+                const x = radius * Math.sin(phi) * Math.cos(theta);
+                const y = radius * Math.sin(phi) * Math.sin(theta);
+                const z = radius * Math.cos(phi);
+
+                words.push(new Word3D(wordsData[i].text, wordsData[i].weight, wordsData[i].color, x, y, z));
+            }
+
+            canvas.addEventListener('mousemove', onMouseMove);
+            canvas.addEventListener('mousedown', (e) => {
+                isMouseDown = true;
+                lastMouseX = e.clientX;
+                lastMouseY = e.clientY;
+            });
+            window.addEventListener('mouseup', () => isMouseDown = false);
+            canvas.addEventListener('wheel', onWheel);
+
+            animate();
+        }
+
+        function resizeCanvas() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+            // 關鍵調整：將半徑權重由 0.35 降低至 0.22，大幅縮小字與字之間的物理間距
+            radius = Math.min(canvas.width, canvas.height) * 0.22;
+            
+            // 重新同步更新球體中點的位置半徑
+            const numWords = words.length;
+            for (let i = 0; i < numWords; i++) {
+                const phi = Math.acos(-1 + (2 * i) / numWords);
+                const theta = Math.sqrt(numWords * Math.PI) * phi;
+                words[i].x = radius * Math.sin(phi) * Math.cos(theta);
+                words[i].y = radius * Math.sin(phi) * Math.sin(theta);
+                words[i].z = radius * Math.cos(phi);
+            }
+        }
+
+        function onMouseMove(e) {
+            if (isMouseDown) {
+                let deltaX = e.clientX - lastMouseX;
+                let deltaY = e.clientY - lastMouseY;
+                angleY = deltaX * 0.0006;
+                angleX = deltaY * 0.0006;
+                lastMouseX = e.clientX;
+                lastMouseY = e.clientY;
+            } else {
+                let rect = canvas.getBoundingClientRect();
+                mouseX = e.clientX - rect.left - canvas.width / 2;
+                mouseY = e.clientY - rect.top - canvas.height / 2;
+                angleY = mouseX * 0.00002;
+                angleX = mouseY * 0.00002;
+            }
+        }
+
+        function onWheel(e) {
+            e.preventDefault();
+            zoom += e.deltaY * -0.001;
+            zoom = Math.min(Math.max(0.4, zoom), 3.0);
+        }
+
+        function rotateX(word, angle) {
+            let cos = Math.cos(angle);
+            let sin = Math.sin(angle);
+            let y1 = word.y * cos - word.z * sin;
+            let z1 = word.z * cos + word.y * sin;
+            word.y = y1;
+            word.z = z1;
+        }
+
+        function rotateY(word, angle) {
+            let cos = Math.cos(angle);
+            let sin = Math.sin(angle);
+            let x1 = word.x * cos + word.z * sin;
+            let z1 = word.z * cos - word.x * sin;
+            word.x = x1;
+            word.z = z1;
+        }
+
+        function animate() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.fillStyle = "rgba(11, 15, 25, 1)";
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            words.sort((a, b) => b.z - a.z);
+
+            const centerX = canvas.width / 2;
+            const centerY = canvas.height / 2;
+            const depth = 400; 
+
+            words.forEach(word => {
+                rotateX(word, angleX);
+                rotateY(word, angleY);
+
+                let scale = depth / (depth + word.z);
+                let displayScale = scale * zoom;
+                let screenX = centerX + word.x * displayScale;
+                let screenY = centerY + word.y * displayScale;
+
+                let alpha = (word.z + radius) / (2 * radius); 
+                alpha = alpha * 0.65 + 0.35; 
+
+                ctx.save();
+                ctx.translate(screenX, screenY);
+                
+                // 關鍵調整：將字體粗度改為 900 (極粗體)，增強視覺存在感
+                ctx.font = `900 ${word.fontSize * displayScale}px 'PingFang TC', 'Arial Black'`;
+                ctx.fillStyle = word.color;
+                ctx.globalAlpha = alpha;
+                
+                // 配合極粗體加強陰影發光，讓高密度擠壓時仍保持清晰可讀
+                ctx.shadowBlur = alpha * 18;
+                ctx.shadowColor = word.color;
+                ctx.textAlign = "center";
+                ctx.textBaseline = "middle";
+
+                ctx.fillText(word.text, 0, 0);
+                ctx.restore();
+            });
+
+            if (!isMouseDown) {
+                angleX *= 0.98;
+                angleY *= 0.98;
+                if (Math.abs(angleX) < 0.0015) angleX = 0.0015;
+                if (Math.abs(angleY) < 0.0015) angleY = 0.0015;
+            }
+
+            requestAnimationFrame(animate);
+        }
+
+        window.onload = init;
+    </script>
+</body>
+</html>
